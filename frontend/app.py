@@ -20,6 +20,43 @@ SLIDERS = {
     "position_error_km": ("Position error (km)", 50),
 }
 ASSETS = {"Default": None, "Air traffic control feed": "atc_feed"}
+# severity: (coloured box, icon)
+STYLES = {
+    "Low": (st.info, "🔵"),
+    "Medium": (st.warning, "🟡"),
+    "High": (st.error, "🟠"),
+    "Critical": (st.error, "🔴"),
+}
+
+
+def nice(text):
+    return str(text).replace("_", " ").capitalize()
+
+
+def severity_from_risk(risk):
+    if risk >= 75:
+        return "Critical"
+    if risk >= 50:
+        return "High"
+    if risk >= 25:
+        return "Medium"
+    return "Low"
+
+
+def show_result(r):
+    # Normal events have no actions
+    if r["threat"].lower() in ("normal", "none") or not r["actions"]:
+        st.success(f"✅ Normal event (risk {r['risk']}/100)")
+        return
+    severity = r.get("severity") or severity_from_risk(r["risk"])
+    box, icon = STYLES[severity]
+    box(f"{icon} **{severity}: {nice(r['threat'])}** (risk {r['risk']}/100)")
+    if r.get("reason"):
+        st.write(f"**Why:** {r['reason']}")
+    st.write("**What to do:**")
+    for action in r["actions"]:
+        st.write(f"- {action}")
+
 
 st.set_page_config(page_title="SkyShield", layout="wide")
 st.title("SkyShield: aviation threat monitor")
@@ -50,9 +87,7 @@ try:
 
         if st.button("Send event"):
             r = requests.post(f"{API}/analyze", json=event, timeout=10).json()
-            st.subheader(f"{r['threat']} (risk {r['risk']}/100)")
-            for action in r["actions"]:
-                st.write(f"- {action}")
+            show_result(r)
 
     alerts = requests.get(f"{API}/alerts", timeout=10).json()
 
@@ -65,7 +100,13 @@ try:
         if alerts:
             table = pd.DataFrame(alerts)[["asset", "threat", "risk"]]
             table = table.sort_values("risk", ascending=False)
-            table.columns = ["Asset", "Threat", "Risk"]
+            table["threat"] = table["threat"].apply(nice)
+            table["severity"] = table["risk"].apply(severity_from_risk)
+            table.columns = ["Asset", "Threat", "Risk", "Severity"]
+
+            st.subheader("Alerts by threat")
+            st.bar_chart(table["Threat"].value_counts())
+            st.subheader("All alerts, highest risk first")
             st.dataframe(table, hide_index=True)
         else:
             st.write("No alerts yet. Send an attack event.")
