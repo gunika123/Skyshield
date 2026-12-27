@@ -2,7 +2,7 @@
 import pandas as pd
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
-from .model import FEATURES, make_data, train, predict
+from .model import FEATURES, make_data, train, predict, reason_for_event
 
 # importance of each asset, 1 to 5
 ASSETS = {"passenger_wifi": 2, "checkin_kiosk": 3, "baggage_system": 4,
@@ -23,6 +23,16 @@ anomaly, classifier = train(make_data())
 history = []  # kept in memory, cleared on restart
 
 
+def severity_for_risk(risk):
+    if risk <= 24:
+        return "Low"
+    if risk <= 49:
+        return "Medium"
+    if risk <= 74:
+        return "High"
+    return "Critical"
+
+
 class Event(BaseModel):
     asset: str = "booking_server"
     failed_logins: float = Field(1, ge=0)
@@ -41,7 +51,16 @@ def analyze(event: Event):
     if threat == "unknown_anomaly":
         confidence = 0.5
     risk = 0 if threat == "normal" else round(ASSETS.get(event.asset, 3) * 20 * confidence)
-    result = {**data, "threat": threat, "risk": risk, "actions": PLAYBOOKS[threat]}
+    reason = "" if threat == "normal" else reason_for_event(data)
+    severity = None if threat == "normal" else severity_for_risk(risk)
+    result = {
+        **data,
+        "threat": threat,
+        "risk": risk,
+        "reason": reason,
+        "severity": severity,
+        "actions": PLAYBOOKS[threat],
+    }
     history.append(result)
     return result
 

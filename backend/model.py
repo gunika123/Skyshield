@@ -7,6 +7,15 @@ from sklearn.model_selection import train_test_split
 
 FEATURES = ["failed_logins", "ports_touched", "requests_per_min", "mb_sent_out", "position_error_km"]
 
+# Typical values used to create simulated normal traffic.
+NORMAL_VALUES = {
+    "failed_logins": 1.0,
+    "ports_touched": 3.0,
+    "requests_per_min": 60.0,
+    "mb_sent_out": 6.0,
+    "position_error_km": 0.15,
+}
+
 # attack name -> (feature it raises, low, high)
 ATTACKS = {
     "brute_force": ("failed_logins", 8, 80),
@@ -44,6 +53,17 @@ def predict(anomaly, classifier, events):
     labels = classifier.predict(events[FEATURES])
     odd = anomaly.predict(events[FEATURES]) == -1
     return np.where((labels == "normal") & odd, "unknown_anomaly", labels)
+
+
+def reason_for_event(event):
+    differences = {
+        feature: (float(event[feature]) - normal) / normal
+        for feature, normal in NORMAL_VALUES.items()
+    }
+    feature = max(differences, key=differences.get)
+    if differences[feature] <= 0:
+        return ""
+    return f"{feature} is furthest above its normal value."
 
 
 if __name__ == "__main__":
