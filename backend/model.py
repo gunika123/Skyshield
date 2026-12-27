@@ -7,13 +7,12 @@ from sklearn.model_selection import train_test_split
 
 FEATURES = ["failed_logins", "ports_touched", "requests_per_min", "mb_sent_out", "position_error_km"]
 
-# Typical values used to create simulated normal traffic.
-NORMAL_VALUES = {
-    "failed_logins": 1.0,
-    "ports_touched": 3.0,
-    "requests_per_min": 60.0,
-    "mb_sent_out": 6.0,
-    "position_error_km": 0.15,
+FEATURE_NAMES = {
+    "failed_logins": "Failed logins",
+    "ports_touched": "Ports touched",
+    "requests_per_min": "Requests per minute",
+    "mb_sent_out": "MB sent",
+    "position_error_km": "Position error km",
 }
 
 # attack name -> (feature it raises, low, high)
@@ -55,15 +54,20 @@ def predict(anomaly, classifier, events):
     return np.where((labels == "normal") & odd, "unknown_anomaly", labels)
 
 
-def reason_for_event(event):
+def normal_values(df):
+    normal_rows = df[df["label"] == "normal"]
+    return normal_rows[FEATURES].mean().to_dict()
+
+
+def reason_for_event(event, baseline):
     differences = {
         feature: (float(event[feature]) - normal) / normal
-        for feature, normal in NORMAL_VALUES.items()
+        for feature, normal in baseline.items()
     }
     feature = max(differences, key=differences.get)
     if differences[feature] <= 0:
         return ""
-    return f"{feature} is furthest above its normal value."
+    return f"{FEATURE_NAMES[feature]}: {event[feature]:g} (normal is about {baseline[feature]:g})"
 
 
 if __name__ == "__main__":
