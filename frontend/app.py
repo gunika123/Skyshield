@@ -11,21 +11,63 @@ SAMPLES = {
     "Data theft": {"mb_sent_out": 500},
     "Position spoofing": {"position_error_km": 12, "asset": "atc_feed"},
 }
+# name in the code: (label on screen, biggest slider value)
+SLIDERS = {
+    "failed_logins": ("Failed logins", 100),
+    "ports_touched": ("Ports touched", 500),
+    "requests_per_min": ("Requests per minute", 5000),
+    "mb_sent_out": ("Data sent out (MB)", 1000),
+    "position_error_km": ("Position error (km)", 50),
+}
+ASSETS = {"Default": None, "Air traffic control feed": "atc_feed"}
 
 st.set_page_config(page_title="SkyShield", layout="wide")
 st.title("SkyShield: aviation threat monitor")
-choice = st.selectbox("Simulate an event", list(SAMPLES))
+
+cards = st.container()
+send_tab, alerts_tab = st.tabs(["Send event", "Alerts"])
+
 try:
-    if st.button("Send event"):
-        r = requests.post(f"{API}/analyze", json=SAMPLES[choice], timeout=10).json()
-        st.subheader(f"{r['threat']} (risk {r['risk']}/100)")
-        for action in r["actions"]:
-            st.write(f"- {action}")
+    with send_tab:
+        choice = st.selectbox("Simulate an event", list(SAMPLES))
+        sample = SAMPLES[choice]
+
+        asset = st.selectbox(
+            "Asset",
+            list(ASSETS),
+            index=1 if "asset" in sample else 0,
+            key=f"asset_{choice}",
+        )
+
+        st.caption("Leave a slider at 0 to use the normal value.")
+        event = {}
+        for name, (label, biggest) in SLIDERS.items():
+            value = st.slider(label, 0, biggest, sample.get(name, 0), key=f"{name}_{choice}")
+            if value > 0:
+                event[name] = value
+        if ASSETS[asset]:
+            event["asset"] = ASSETS[asset]
+
+        if st.button("Send event"):
+            r = requests.post(f"{API}/analyze", json=event, timeout=10).json()
+            st.subheader(f"{r['threat']} (risk {r['risk']}/100)")
+            for action in r["actions"]:
+                st.write(f"- {action}")
+
     alerts = requests.get(f"{API}/alerts", timeout=10).json()
-    st.subheader("Alert queue")
-    if alerts:
-        st.dataframe(pd.DataFrame(alerts)[["asset", "threat", "risk"]], hide_index=True)
-    else:
-        st.write("No alerts yet. Send an attack event.")
+
+    with cards:
+        left, right = st.columns(2)
+        left.metric("Total alerts", len(alerts))
+        right.metric("Highest risk", max([a["risk"] for a in alerts], default=0))
+
+    with alerts_tab:
+        if alerts:
+            table = pd.DataFrame(alerts)[["asset", "threat", "risk"]]
+            table = table.sort_values("risk", ascending=False)
+            table.columns = ["Asset", "Threat", "Risk"]
+            st.dataframe(table, hide_index=True)
+        else:
+            st.write("No alerts yet. Send an attack event.")
 except requests.ConnectionError:
     st.error("Backend is not running. Start it first (see README).")
