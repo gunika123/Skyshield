@@ -7,6 +7,14 @@ from sklearn.model_selection import train_test_split
 
 FEATURES = ["failed_logins", "ports_touched", "requests_per_min", "mb_sent_out", "position_error_km"]
 
+FEATURE_NAMES = {
+    "failed_logins": "Failed logins",
+    "ports_touched": "Ports touched",
+    "requests_per_min": "Requests per minute",
+    "mb_sent_out": "MB sent",
+    "position_error_km": "Position error km",
+}
+
 # attack name -> (feature it raises, low, high)
 ATTACKS = {
     "brute_force": ("failed_logins", 8, 80),
@@ -44,6 +52,22 @@ def predict(anomaly, classifier, events):
     labels = classifier.predict(events[FEATURES])
     odd = anomaly.predict(events[FEATURES]) == -1
     return np.where((labels == "normal") & odd, "unknown_anomaly", labels)
+
+
+def normal_values(df):
+    normal_rows = df[df["label"] == "normal"]
+    return normal_rows[FEATURES].mean().to_dict()
+
+
+def reason_for_event(event, baseline):
+    differences = {
+        feature: (float(event[feature]) - normal) / normal
+        for feature, normal in baseline.items()
+    }
+    feature = max(differences, key=differences.get)
+    if differences[feature] <= 0:
+        return ""
+    return f"{FEATURE_NAMES[feature]}: {event[feature]:g} (normal is about {baseline[feature]:g})"
 
 
 if __name__ == "__main__":

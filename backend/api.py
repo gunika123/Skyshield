@@ -2,7 +2,7 @@
 import pandas as pd
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
-from .model import FEATURES, make_data, train, predict
+from .model import FEATURES, make_data, train, predict, normal_values, reason_for_event
 
 # importance of each asset, 1 to 5
 ASSETS = {"passenger_wifi": 2, "checkin_kiosk": 3, "baggage_system": 4,
@@ -19,8 +19,20 @@ PLAYBOOKS = {
 }
 
 app = FastAPI(title="SkyShield API")
-anomaly, classifier = train(make_data())
+training_data = make_data()
+normal_baseline = normal_values(training_data)
+anomaly, classifier = train(training_data)
 history = []  # kept in memory, cleared on restart
+
+
+def severity_for_risk(risk):
+    if risk <= 24:
+        return "Low"
+    if risk <= 49:
+        return "Medium"
+    if risk <= 74:
+        return "High"
+    return "Critical"
 
 
 class Event(BaseModel):
@@ -41,7 +53,16 @@ def analyze(event: Event):
     if threat == "unknown_anomaly":
         confidence = 0.5
     risk = 0 if threat == "normal" else round(ASSETS.get(event.asset, 3) * 20 * confidence)
-    result = {**data, "threat": threat, "risk": risk, "actions": PLAYBOOKS[threat]}
+    reason = "" if threat == "normal" else reason_for_event(data, normal_baseline)
+    severity = None if threat == "normal" else severity_for_risk(risk)
+    result = {
+        **data,
+        "threat": threat,
+        "risk": risk,
+        "reason": reason,
+        "severity": severity,
+        "actions": PLAYBOOKS[threat],
+    }
     history.append(result)
     return result
 
