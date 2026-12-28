@@ -38,6 +38,15 @@ def make_data(n=5000, seed=1):
     for name, (feature, low, high) in ATTACKS.items():
         rows = df.label == name
         df.loc[rows, feature] = rng.uniform(low, high, rows.sum())
+
+    # real attacks can also raise other values a little
+    extra = np.random.default_rng(seed + 1)
+    for name, (feature, _, _) in ATTACKS.items():
+        for other, low, high in ATTACKS.values():
+            if other == feature:
+                continue
+            rows = (df.label == name) & (extra.random(len(df)) < 0.3)
+            df.loc[rows, other] = extra.uniform(low, low + (high - low) * 0.15, rows.sum())
     return df
 
 
@@ -67,7 +76,8 @@ def reason_for_event(event, baseline):
     feature = max(differences, key=differences.get)
     if differences[feature] <= 0:
         return ""
-    return f"{FEATURE_NAMES[feature]}: {event[feature]:g} (normal is about {baseline[feature]:g})"
+    decimals = 1 if feature == "position_error_km" else 0
+    return f"{FEATURE_NAMES[feature]}: {event[feature]:g} (normal is about {baseline[feature]:.{decimals}f})"
 
 
 if __name__ == "__main__":
