@@ -67,7 +67,7 @@ def reason_for_event(event, baseline):
     feature = max(differences, key=differences.get)
     if differences[feature] <= 0:
         return ""
-    return f"{FEATURE_NAMES[feature]}: {event[feature]:g} (normal is about {baseline[feature]:g})"
+    return f"{FEATURE_NAMES[feature]}: {event[feature]:g} (normal is about {round(baseline[feature])})"
 
 
 if __name__ == "__main__":
