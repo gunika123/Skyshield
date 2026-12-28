@@ -1,6 +1,13 @@
+import sys
+import time
+from pathlib import Path
+
 import pandas as pd
 import requests
 import streamlit as st
+
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+from backend.simulator import random_event
 
 API = "http://127.0.0.1:8000"
 SAMPLES = {
@@ -11,7 +18,6 @@ SAMPLES = {
     "Data theft": {"mb_sent_out": 500},
     "Position spoofing": {"position_error_km": 12, "asset": "atc_feed"},
 }
-# name in the code: (label on screen, biggest slider value)
 SLIDERS = {
     "failed_logins": ("Failed logins", 100),
     "ports_touched": ("Ports touched", 500),
@@ -20,7 +26,6 @@ SLIDERS = {
     "position_error_km": ("Position error (km)", 50),
 }
 ASSETS = {"Default": None, "Air traffic control feed": "atc_feed"}
-# severity: (coloured box, icon)
 STYLES = {
     "Low": (st.info, "🔵"),
     "Medium": (st.warning, "🟡"),
@@ -30,7 +35,12 @@ STYLES = {
 
 
 def nice(text):
-    return str(text).replace("_", " ").capitalize()
+    names = {
+        "dos": "Denial of service",
+        "atc_feed": "Air traffic control feed",
+    }
+    text = str(text)
+    return names.get(text.lower(), text.replace("_", " ").capitalize())
 
 
 def severity_from_risk(risk):
@@ -44,7 +54,6 @@ def severity_from_risk(risk):
 
 
 def show_result(r):
-    # Normal events have no actions
     if r["threat"].lower() in ("normal", "none") or not r["actions"]:
         st.success(f"✅ Normal event (risk {r['risk']}/100)")
         return
@@ -58,6 +67,10 @@ def show_result(r):
         st.write(f"- {action}")
 
 
+def send(event):
+    return requests.post(f"{API}/analyze", json=event, timeout=10).json()
+
+
 st.set_page_config(page_title="SkyShield", layout="wide")
 st.title("SkyShield: aviation threat monitor")
 
@@ -66,14 +79,17 @@ send_tab, alerts_tab = st.tabs(["Send event", "Alerts"])
 
 try:
     with send_tab:
+        # Simulator button is at the top so it is easy to find
+        if st.button("Start simulation"):
+            for number in range(1, 11):
+                st.write(f"**Event {number}**")
+                show_result(send(random_event()))
+                time.sleep(1)
+
         choice = st.selectbox("Simulate an event", list(SAMPLES))
         sample = SAMPLES[choice]
-
         asset = st.selectbox(
-            "Asset",
-            list(ASSETS),
-            index=1 if "asset" in sample else 0,
-            key=f"asset_{choice}",
+            "Asset", list(ASSETS), index=1 if "asset" in sample else 0, key=f"asset_{choice}"
         )
 
         st.caption("Leave a slider at 0 to use the normal value.")
@@ -86,8 +102,7 @@ try:
             event["asset"] = ASSETS[asset]
 
         if st.button("Send event"):
-            r = requests.post(f"{API}/analyze", json=event, timeout=10).json()
-            show_result(r)
+            show_result(send(event))
 
     alerts = requests.get(f"{API}/alerts", timeout=10).json()
 
@@ -101,9 +116,9 @@ try:
             table = pd.DataFrame(alerts)[["asset", "threat", "risk"]]
             table = table.sort_values("risk", ascending=False)
             table["threat"] = table["threat"].apply(nice)
+            table["asset"] = table["asset"].apply(nice)
             table["severity"] = table["risk"].apply(severity_from_risk)
             table.columns = ["Asset", "Threat", "Risk", "Severity"]
-
             st.subheader("Alerts by threat")
             st.bar_chart(table["Threat"].value_counts())
             st.subheader("All alerts, highest risk first")
