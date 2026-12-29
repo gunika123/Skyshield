@@ -27,12 +27,119 @@ SLIDERS = {
     "position_error_km": ("Position error (km)", 50),
 }
 ASSETS = {"Default": None, "Air traffic control feed": "atc_feed"}
-STYLES = {
-    "Low": (st.info, "🔵"),
-    "Medium": (st.warning, "🟡"),
-    "High": (st.error, "🟠"),
-    "Critical": (st.error, "🔴"),
+SEVERITY_COLORS = {
+    "Low": "#38bdf8",
+    "Medium": "#eab308",
+    "High": "#f97316",
+    "Critical": "#ef4444",
 }
+
+
+st.set_page_config(page_title="SkyShield", layout="wide")
+
+st.markdown(
+    """
+    <style>
+    [data-testid="stAppViewContainer"] {
+        background: #120e24;
+    }
+    [data-testid="stHeader"] {
+        background: #120e24;
+    }
+    [data-testid="stSidebar"] {
+        background: #17132e;
+        border-right: 1px solid #2b2549;
+        min-width: 205px;
+    }
+    [data-testid="stSidebar"] > div:first-child {
+        padding-top: 1.25rem;
+    }
+    [data-testid="stSidebarNav"] {
+        display: none;
+    }
+    .brand {
+        color: #f1edff;
+        font-size: 20px;
+        font-weight: 800;
+        line-height: 1.1;
+        margin-bottom: 2px;
+    }
+    .brand-subtitle {
+        color: #c7c0dd;
+        font-size: 12px;
+        line-height: 1.35;
+        margin-bottom: 18px;
+    }
+    [data-testid="stMetric"] {
+        background: #201a3a;
+        border: 1px solid #4b3d78;
+        border-radius: 10px;
+        padding: 13px 16px 12px 16px;
+    }
+    [data-testid="stMetricLabel"] {
+        color: #ddd7ef;
+    }
+    [data-testid="stMetricValue"] {
+        color: #a78bfa;
+        font-weight: 800;
+    }
+    .metric-red [data-testid="stMetricValue"] {
+        color: #ef4444;
+    }
+    .metric-yellow [data-testid="stMetricValue"] {
+        color: #eab308;
+    }
+    .result-card {
+        background: #201a3a;
+        border: 1px solid #ef4444;
+        border-left: 4px solid #ef4444;
+        border-radius: 10px;
+        padding: 16px 18px 14px 18px;
+        margin: 6px 0 16px 0;
+    }
+    .result-card.normal {
+        border: 1px solid #38bdf8;
+        border-left: 4px solid #38bdf8;
+    }
+    .severity-pill {
+        display: inline-block;
+        background: #ef4444;
+        color: #120e24;
+        border-radius: 7px;
+        padding: 4px 9px;
+        font-size: 12px;
+        font-weight: 900;
+        margin-bottom: 8px;
+    }
+    .result-title {
+        color: #f1edff;
+        font-size: 19px;
+        font-weight: 800;
+        margin: 3px 0 7px 0;
+    }
+    .result-detail, .result-detail li {
+        color: #ddd7ef;
+        font-size: 13px;
+    }
+    .controls-card {
+        background: #201a3a;
+        border-radius: 10px;
+        padding: 14px 16px 12px 16px;
+    }
+    .stButton > button {
+        border-radius: 7px;
+        border: 1px solid #8b6de8;
+        background: #a78bfa;
+        color: #120e24;
+        font-weight: 800;
+    }
+    div[data-testid="stSlider"] {
+        margin-top: -5px;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 
 def nice(text):
@@ -51,101 +158,169 @@ def severity_from_risk(risk):
     return "Low"
 
 
-def show_result(r):
-    if r["threat"].lower() in ("normal", "none") or not r["actions"]:
-        st.success(f"✅ Normal event (risk {r['risk']}/100)")
-        return
-    severity = r.get("severity") or severity_from_risk(r["risk"])
-    box, icon = STYLES[severity]
-    box(f"{icon} **{severity}: {nice(r['threat'])}** (risk {r['risk']}/100)")
-    if r.get("reason"):
-        st.write(f"**Why:** {r['reason']}")
-    st.write("**What to do:**")
-    for action in r["actions"]:
-        st.write(f"- {action}")
-
-
 def send(event):
     return requests.post(f"{API}/analyze", json=event, timeout=10).json()
 
 
-st.set_page_config(page_title="SkyShield", layout="wide")
-st.title("SkyShield: aviation threat monitor")
-
-cards = st.container()
-send_tab, alerts_tab, map_tab = st.tabs(["Send event", "Alerts", "Map"])
-
 try:
-    with send_tab:
-        if st.button("Start simulation"):
-            for number in range(1, 11):
-                st.write(f"**Event {number}**")
-                show_result(send(random_event()))
-                time.sleep(1)
+    alerts = requests.get(f"{API}/alerts", timeout=10).json()
+except requests.RequestException:
+    alerts = []
+    backend_error = True
+else:
+    backend_error = False
 
-        choice = st.selectbox("Simulate an event", list(SAMPLES))
-        sample = SAMPLES[choice]
-        asset = st.selectbox(
-            "Asset", list(ASSETS), index=1 if "asset" in sample else 0, key=f"asset_{choice}"
+if "last_result" not in st.session_state:
+    st.session_state.last_result = None
+
+with st.sidebar:
+    st.markdown(
+        '<div class="brand">SkyShield</div>'
+        '<div class="brand-subtitle">Aviation cyber threat<br> detection - simulated<br> data</div>',
+        unsafe_allow_html=True,
+    )
+    page = st.radio(
+        "Navigation",
+        ["Live monitor", "Alerts", "Map"],
+        label_visibility="collapsed",
+    )
+
+total_alerts = len(alerts)
+highest_risk = max([alert["risk"] for alert in alerts], default=0)
+critical_alerts = sum(severity_from_risk(alert["risk"]) == "Critical" for alert in alerts)
+
+metric_left, metric_middle, metric_right = st.columns(3)
+metric_left.metric("Total alerts", total_alerts)
+metric_middle.metric("Critical", critical_alerts)
+metric_right.metric("Highest risk", highest_risk)
+
+if backend_error:
+    st.error("Backend is not running. Start it first (see README).")
+
+if page == "Live monitor":
+    result = st.session_state.last_result
+    if result:
+        severity = result.get("severity") or severity_from_risk(result["risk"])
+        is_normal = result["threat"].lower() in ("normal", "none") or not result["actions"]
+        if is_normal:
+            card_class = "result-card normal"
+            pill_color = "#38bdf8"
+            pill_text = "NORMAL"
+        else:
+            card_class = "result-card"
+            pill_color = SEVERITY_COLORS.get(severity, "#ef4444")
+            pill_text = severity.upper()
+
+        title = (
+            f"Normal event - risk {result['risk']}/100"
+            if is_normal
+            else f"{nice(result['threat'])} - risk {result['risk']}/100"
+        )
+        details = ""
+        if not is_normal:
+            if result.get("reason"):
+                details += f"<div class='result-detail'>{result['reason']}</div>"
+            if result["actions"]:
+                details += "<div class='result-detail'><strong>What to do:</strong><ol>"
+                details += "".join(f"<li>{action}</li>" for action in result["actions"])
+                details += "</ol></div>"
+        else:
+            details = "<div class='result-detail'>No threat action is required.</div>"
+
+        st.markdown(
+            f"<div class='{card_class}'>"
+            f"<span class='severity-pill' style='background:{pill_color}'>{pill_text}</span>"
+            f"<div class='result-title'>{title}</div>{details}</div>",
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(
+            "<div class='result-card normal'>"
+            "<span class='severity-pill' style='background:#38bdf8'>READY</span>"
+            "<div class='result-title'>Send an event to analyze</div>"
+            "<div class='result-detail'>The latest real result will appear here.</div>"
+            "</div>",
+            unsafe_allow_html=True,
         )
 
-        st.caption("Leave a slider at 0 to use the normal value.")
-        event = {}
-        for name, (label, biggest) in SLIDERS.items():
-            value = st.slider(label, 0, biggest, sample.get(name, 0), key=f"{name}_{choice}")
-            if value > 0:
-                event[name] = value
-        if ASSETS[asset]:
-            event["asset"] = ASSETS[asset]
+    st.markdown("<div class='controls-card'>", unsafe_allow_html=True)
+    st.markdown("**Send event**")
+    choice = st.selectbox("Simulate an event", list(SAMPLES), label_visibility="collapsed")
+    sample = SAMPLES[choice]
+    asset = st.selectbox(
+        "Asset", list(ASSETS), index=1 if "asset" in sample else 0
+    )
 
-        if st.button("Send event"):
-            show_result(send(event))
+    event = {}
+    for name, (label, biggest) in SLIDERS.items():
+        value = st.slider(label, 0, biggest, sample.get(name, 0), key=f"{name}_{choice}")
+        if value > 0:
+            event[name] = value
+    if ASSETS[asset]:
+        event["asset"] = ASSETS[asset]
 
-    alerts = requests.get(f"{API}/alerts", timeout=10).json()
+    if st.button("Analyze event", use_container_width=True):
+        try:
+            st.session_state.last_result = send(event)
+            st.rerun()
+        except requests.RequestException:
+            st.error("Could not analyze the event.")
 
-    with cards:
-        left, right = st.columns(2)
-        left.metric("Total alerts", len(alerts))
-        right.metric("Highest risk", max([a["risk"] for a in alerts], default=0))
+    if st.button("Start simulation", use_container_width=True):
+        for _ in range(10):
+            try:
+                result = send(random_event())
+                st.session_state.last_result = result
+                time.sleep(0.35)
+            except requests.RequestException:
+                st.error("Could not complete the simulation.")
+                break
+        st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)
 
-    with alerts_tab:
-        if alerts:
-            table = pd.DataFrame(alerts).sort_values("risk", ascending=False)
-            table["asset"] = table["asset"].apply(nice)
-            table["threat"] = table["threat"].apply(nice)
-            table["severity"] = table["risk"].apply(severity_from_risk)
-            table = table[["id", "asset", "threat", "risk", "severity", "status"]]
-            table.columns = ["ID", "Asset", "Threat", "Risk", "Severity", "Status"]
+elif page == "Alerts":
+    st.subheader("All alerts, highest risk first")
+    if alerts:
+        table = pd.DataFrame(alerts).sort_values("risk", ascending=False)
+        table["asset"] = table["asset"].apply(nice)
+        table["threat"] = table["threat"].apply(nice)
+        table["severity"] = table["risk"].apply(severity_from_risk)
+        display_table = table[["id", "asset", "threat", "risk", "severity", "status"]].copy()
+        display_table.columns = ["ID", "Asset", "Threat", "Risk", "Severity", "Status"]
+        display_table["ID"] = display_table["ID"].str[:4]
+        display_table["_full_id"] = table["id"]
 
-            st.subheader("Alerts by threat")
-            st.bar_chart(table["Threat"].value_counts())
-            st.subheader("All alerts, highest risk first")
-            st.dataframe(table.assign(ID=table["ID"].str[:4]), hide_index=True)
+        st.subheader("Alerts by threat")
+        st.bar_chart(display_table["Threat"].value_counts())
+        st.subheader("All alerts, highest risk first")
+        st.dataframe(display_table, hide_index=True)
 
-            st.subheader("Change alert status")
-            names = table["Threat"] + " - " + table["Asset"] + " (" + table["ID"].str[:4] + ")"
-            labels = dict(zip(table["ID"], names))
-            alert_id = st.selectbox("Alert", table["ID"], format_func=labels.get)      
-            status = st.selectbox("New status", ["New", "Investigating", "Resolved"])
-            if st.button("Update status"):
+        st.subheader("Change alert status")
+        names = display_table["Threat"] + " - " + display_table["Asset"] + " (" + display_table["ID"] + ")"
+        labels = dict(zip(display_table["ID"], names))
+        short_id = st.selectbox("Alert", display_table["ID"], format_func=labels.get)
+        full_id = display_table.loc[display_table["ID"] == short_id, "_full_id"].iloc[0]
+        status = st.selectbox("New status", ["New", "Investigating", "Resolved"])
+        if st.button("Update status"):
+            try:
                 reply = requests.post(
-                    f"{API}/alerts/{alert_id}/status", json={"status": status}, timeout=10
+                    f"{API}/alerts/{full_id}/status", json={"status": status}, timeout=10
                 )
                 if reply.ok:
                     st.rerun()
                 else:
                     st.error("Could not update the status.")
-        else:
-            st.write("No alerts yet. Send an attack event.")
-except requests.ConnectionError:
-    st.error("Backend is not running. Start it first (see README).")
+            except requests.RequestException:
+                st.error("Could not update the status.")
+    else:
+        st.write("No alerts yet. Send an attack event.")
 
-with map_tab:
+elif page == "Map":
     st.subheader("Aircraft position check (simulated)")
     km = st.slider("Distance from expected path (km)", 0, 50, 12)
 
-    lat, lon = 30.67, 76.79  # sample point over Punjab
-    reported_lon = lon + km / 95.5  # about 95.5 km in one degree here
+    lat, lon = 30.67, 76.79
+    reported_lon = lon + km / 95.5
     positions = pd.DataFrame({
         "lat": [lat, lat],
         "lon": [lon, reported_lon],
