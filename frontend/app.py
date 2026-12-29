@@ -35,10 +35,7 @@ STYLES = {
 
 
 def nice(text):
-    names = {
-        "dos": "Denial of service",
-        "atc_feed": "Air traffic control feed",
-    }
+    names = {"dos": "Denial of service", "atc_feed": "Air traffic control feed"}
     text = str(text)
     return names.get(text.lower(), text.replace("_", " ").capitalize())
 
@@ -79,7 +76,6 @@ send_tab, alerts_tab = st.tabs(["Send event", "Alerts"])
 
 try:
     with send_tab:
-        # Simulator button is at the top so it is easy to find
         if st.button("Start simulation"):
             for number in range(1, 11):
                 st.write(f"**Event {number}**")
@@ -113,16 +109,31 @@ try:
 
     with alerts_tab:
         if alerts:
-            table = pd.DataFrame(alerts)[["asset", "threat", "risk"]]
-            table = table.sort_values("risk", ascending=False)
-            table["threat"] = table["threat"].apply(nice)
+            table = pd.DataFrame(alerts).sort_values("risk", ascending=False)
             table["asset"] = table["asset"].apply(nice)
+            table["threat"] = table["threat"].apply(nice)
             table["severity"] = table["risk"].apply(severity_from_risk)
-            table.columns = ["Asset", "Threat", "Risk", "Severity"]
+            table = table[["id", "asset", "threat", "risk", "severity", "status"]]
+            table.columns = ["ID", "Asset", "Threat", "Risk", "Severity", "Status"]
+
             st.subheader("Alerts by threat")
             st.bar_chart(table["Threat"].value_counts())
             st.subheader("All alerts, highest risk first")
-            st.dataframe(table, hide_index=True)
+            st.dataframe(table.assign(ID=table["ID"].str[:4]), hide_index=True)
+
+            st.subheader("Change alert status")
+            names = table["Threat"] + " - " + table["Asset"] + " (" + table["ID"].str[:4] + ")"
+            labels = dict(zip(table["ID"], names))
+            alert_id = st.selectbox("Alert", table["ID"], format_func=labels.get)      
+            status = st.selectbox("New status", ["New", "Investigating", "Resolved"])
+            if st.button("Update status"):
+                reply = requests.post(
+                    f"{API}/alerts/{alert_id}/status", json={"status": status}, timeout=10
+                )
+                if reply.ok:
+                    st.rerun()
+                else:
+                    st.error("Could not update the status.")
         else:
             st.write("No alerts yet. Send an attack event.")
 except requests.ConnectionError:
