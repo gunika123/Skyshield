@@ -1,6 +1,9 @@
 """REST API. Run from the project folder: uvicorn backend.api:app --reload"""
+from typing import Literal
+from uuid import uuid4
+
 import pandas as pd
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from .model import FEATURES, make_data, train, predict, normal_values, reason_for_event
 
@@ -44,6 +47,10 @@ class Event(BaseModel):
     position_error_km: float = Field(0.1, ge=0)
 
 
+class AlertStatusUpdate(BaseModel):
+    status: Literal["New", "Investigating", "Resolved"]
+
+
 @app.post("/analyze")
 def analyze(event: Event):
     data = event.model_dump()
@@ -63,6 +70,9 @@ def analyze(event: Event):
         "severity": severity,
         "actions": PLAYBOOKS[threat],
     }
+    if threat != "normal":
+        result["id"] = str(uuid4())
+        result["status"] = "New"
     history.append(result)
     return result
 
@@ -71,3 +81,12 @@ def analyze(event: Event):
 def alerts():
     return sorted((h for h in history if h["threat"] != "normal"),
                   key=lambda h: h["risk"], reverse=True)
+
+
+@app.post("/alerts/{alert_id}/status")
+def update_alert_status(alert_id: str, update: AlertStatusUpdate):
+    for alert in history:
+        if alert.get("id") == alert_id:
+            alert["status"] = update.status
+            return alert
+    raise HTTPException(status_code=404, detail="Alert not found")
