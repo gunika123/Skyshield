@@ -3,6 +3,7 @@ import time
 from pathlib import Path
 
 import pandas as pd
+import pydeck as pdk
 import requests
 import streamlit as st
 
@@ -144,12 +145,42 @@ with map_tab:
     km = st.slider("Distance from expected path (km)", 0, 50, 12)
 
     lat, lon = 30.67, 76.79  # sample point over Punjab
+    reported_lon = lon + km / 95.5  # about 95.5 km in one degree here
     positions = pd.DataFrame({
         "lat": [lat, lat],
-        "lon": [lon, lon + km / 95.5],  # about 95.5 km in one degree here
-        "color": ["#38bdf8", "#ef4444"],
+        "lon": [lon, reported_lon],
+        "color": [[56, 189, 248], [239, 68, 68]],
     })
-    st.map(positions, color="color", size=600, zoom=9)
+    connection = pd.DataFrame({
+        "from_lon": [lon],
+        "from_lat": [lat],
+        "to_lon": [reported_lon],
+        "to_lat": [lat],
+    })
+    map_deck = pdk.Deck(
+        map_style="light",
+        initial_view_state=pdk.ViewState(latitude=lat, longitude=lon, zoom=9),
+        layers=[
+            pdk.Layer(
+                "LineLayer",
+                connection,
+                get_source_position="[from_lon, from_lat]",
+                get_target_position="[to_lon, to_lat]",
+                get_color=[100, 116, 139],
+                get_width=4,
+            ),
+            pdk.Layer(
+                "ScatterplotLayer",
+                positions,
+                get_position="[lon, lat]",
+                get_fill_color="color",
+                get_radius=1200,
+                radius_min_pixels=12,
+                radius_max_pixels=24,
+            ),
+        ],
+    )
+    st.pydeck_chart(map_deck)
     st.write("🔵 Expected position  |  🔴 Reported position")
 
     if km >= 5:
