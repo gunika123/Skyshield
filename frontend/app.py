@@ -72,7 +72,7 @@ st.set_page_config(page_title="SkyShield", layout="wide")
 st.title("SkyShield: aviation threat monitor")
 
 cards = st.container()
-send_tab, alerts_tab = st.tabs(["Send event", "Alerts"])
+send_tab, alerts_tab, map_tab = st.tabs(["Send event", "Alerts", "Map"])
 
 try:
     with send_tab:
@@ -138,3 +138,22 @@ try:
             st.write("No alerts yet. Send an attack event.")
 except requests.ConnectionError:
     st.error("Backend is not running. Start it first (see README).")
+
+with map_tab:
+    st.subheader("Aircraft position check (simulated)")
+    km = st.slider("Distance from expected path (km)", 0, 50, 12)
+
+    lat, lon = 30.67, 76.79  # sample point over Punjab
+    positions = pd.DataFrame({
+        "lat": [lat, lat],
+        "lon": [lon, lon + km / 95.5],  # about 95.5 km in one degree here
+        "color": ["#38bdf8", "#ef4444"],
+    })
+    st.map(positions, color="color", size=600, zoom=9)
+    st.write("🔵 Expected position  |  🔴 Reported position")
+
+    if km >= 5:
+        st.error(f"🔴 Possible spoofing: the aircraft appears {km} km off its expected path.")
+        st.write("**What to do:** check the position with radar and tell air traffic control.")
+    else:
+        st.success("✅ Position is close to the expected path.")
