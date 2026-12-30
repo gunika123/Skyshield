@@ -200,6 +200,8 @@ if backend_error:
 if page == "Live monitor":
     result = st.session_state.last_result
     if result:
+        from_simulation = any(result is r for r in st.session_state.get("sim_results", []))
+        st.subheader("Highest-risk threat" if from_simulation else "Latest event")
         severity = result.get("severity") or severity_from_risk(result["risk"])
         is_normal = result["threat"].lower() in ("normal", "none") or not result["actions"]
         if is_normal:
@@ -267,10 +269,12 @@ if page == "Live monitor":
             st.error("Could not analyze the event.")
 
     if st.button("Start simulation", use_container_width=True):
+        st.session_state.sim_results = []
         for _ in range(10):
             try:
                 result = send(random_event())
-                st.session_state.last_result = result
+                st.session_state.last_result = max(st.session_state.sim_results + [result], key=lambda r: r["risk"])
+                st.session_state.sim_results.append(result)
                 time.sleep(0.35)
             except requests.RequestException:
                 st.error("Could not complete the simulation.")
@@ -363,3 +367,16 @@ elif page == "Map":
         st.write("**What to do:** check the position with radar and tell air traffic control.")
     else:
         st.success("✅ Position is close to the expected path.")
+
+if page == "Live monitor" and "sim_results" in st.session_state:
+    st.subheader("Last simulation")
+    rows = []
+    for number, r in enumerate(st.session_state.sim_results, start=1):
+        normal = r["threat"].lower() in ("normal", "none") or not r["actions"]
+        rows.append({
+            "Event": number,
+            "Threat": "Normal" if normal else nice(r["threat"]),
+            "Severity": "-" if normal else r.get("severity") or severity_from_risk(r["risk"]),
+            "Risk": r["risk"],
+        })
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
