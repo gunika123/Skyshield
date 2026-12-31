@@ -273,7 +273,6 @@ if page == "Live monitor":
         for _ in range(10):
             try:
                 result = send(random_event())
-                st.session_state.last_result = max(st.session_state.sim_results + [result], key=lambda r: r["risk"])
                 st.session_state.sim_results.append(result)
                 time.sleep(0.35)
             except requests.RequestException:
@@ -370,6 +369,9 @@ elif page == "Map":
 
 if page == "Live monitor" and "sim_results" in st.session_state:
     st.subheader("Last simulation")
+    top = max(st.session_state.sim_results, key=lambda r: r["risk"], default=None)
+    if top and top["actions"]:
+        st.error(f"Highest risk: {nice(top['threat'])} - risk {top['risk']}/100")
     rows = []
     for number, r in enumerate(st.session_state.sim_results, start=1):
         normal = r["threat"].lower() in ("normal", "none") or not r["actions"]
